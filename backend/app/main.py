@@ -15,7 +15,7 @@ import hmac
 import ipaddress
 import socket
 from urllib.parse import urlparse
-from app.config import API_KEY_SECRET
+from app.config import API_KEY_SECRET, FRONTEND_URL
 from app.database import supabase
 
 
@@ -25,12 +25,16 @@ app = FastAPI(
     version="1.0.0"
 )
 
+allowed_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+if FRONTEND_URL and FRONTEND_URL not in allowed_origins:
+    allowed_origins.append(FRONTEND_URL)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"]
