@@ -29,7 +29,6 @@ services:
   - type: web
     name: autocare-ai-web-surajvacharya
     runtime: static
-    region: singapore
     plan: free
     branch: main
     rootDir: frontend
