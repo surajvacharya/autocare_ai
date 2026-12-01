@@ -1,0 +1,537 @@
+import { useState, useEffect } from "react";
+import { supabase } from "./lib/supabase";
+import Login from "./Login";
+import { getVehicles, getReminders, createVehicle } from "./lib/api";
+import {
+  LayoutDashboard,
+  CarFront,
+  Wrench,
+  CalendarClock,
+  ChartNoAxesCombined,
+  Settings,
+  Bell,
+  Search,
+  Plus,
+  ArrowUpRight,
+  Fuel,
+  Gauge,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  Bot,
+  Menu,
+  X,
+  ChevronRight,
+  CircleDollarSign,
+} from "lucide-react";
+import "./App.css";
+
+const initialVehicles = [
+  {
+    id: 1,
+    name: "Hyundai Creta",
+    number: "KA 03 MN 4521",
+    year: "2022",
+    km: "24,500",
+    fuel: "Petrol",
+    status: "Healthy",
+    color: "blue",
+  },
+  {
+    id: 2,
+    name: "Royal Enfield Classic 350",
+    number: "KA 05 AB 7812",
+    year: "2023",
+    km: "8,200",
+    fuel: "Petrol",
+    status: "Service due",
+    color: "orange",
+  },
+];
+
+const initialReminders = [
+  {
+    id: 1,
+    vehicle: "Hyundai Creta",
+    task: "Engine oil replacement",
+    date: "Dec 05, 2026",
+    status: "Upcoming",
+  },
+  {
+    id: 2,
+    vehicle: "Royal Enfield Classic 350",
+    task: "General service",
+    date: "Dec 02, 2026",
+    status: "Due soon",
+  },
+  {
+    id: 3,
+    vehicle: "Hyundai Creta",
+    task: "Tyre inspection",
+    date: "Dec 18, 2026",
+    status: "Upcoming",
+  },
+];
+
+function App() {
+    const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadSession() {
+      const { data, error } = await supabase.auth.getSession();
+
+      if (mounted) {
+        if (error) {
+          console.error("Session error:", error.message);
+        }
+
+        setSession(data?.session ?? null);
+        setAuthLoading(false);
+      }
+    }
+
+    loadSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+  const [activePage, setActivePage] = useState("Dashboard");
+  const [vehicles, setVehicles] = useState(initialVehicles);
+  const [reminders, setReminders] = useState(initialReminders);
+  const [showVehicleForm, setShowVehicleForm] = useState(false);
+  const [vehicleName, setVehicleName] = useState("");
+  const [vehicleNumber, setVehicleNumber] = useState("");
+  const [mobileMenu, setMobileMenu] = useState(false);
+
+  const navigation = [
+    { name: "Dashboard", icon: LayoutDashboard },
+    { name: "My Vehicles", icon: CarFront },
+    { name: "Service History", icon: Wrench },
+    { name: "Reminders", icon: CalendarClock },
+    { name: "Expenses", icon: CircleDollarSign },
+  ];
+
+  async function addVehicle(event) {
+  event.preventDefault();
+
+  if (!vehicleName.trim() || !vehicleNumber.trim()) return;
+
+  try {
+    setApiError("");
+
+    const savedVehicle = await createVehicle({
+      name: vehicleName.trim(),
+      registration_number: vehicleNumber.trim().toUpperCase(),
+      brand: "",
+      model: "",
+      year: new Date().getFullYear(),
+      fuel_type: "Not specified",
+      current_km: 0,
+    });
+
+    const vehicle = savedVehicle.vehicle;
+
+    const newVehicle = {
+      id: vehicle.id,
+      name: vehicle.name,
+      number: vehicle.registration_number,
+      year: vehicle.year || new Date().getFullYear(),
+      km: Number(vehicle.current_km || 0).toLocaleString("en-IN"),
+      fuel: vehicle.fuel_type || "Not specified",
+      status: "Healthy",
+      color: "blue",
+    };
+
+    setVehicles((previous) => [newVehicle, ...previous]);
+
+    setVehicleName("");
+    setVehicleNumber("");
+    setShowVehicleForm(false);
+    setActivePage("My Vehicles");
+  } catch (error) {
+    console.error("Vehicle creation failed:", error);
+    setApiError(error.message || "Unable to add vehicle.");
+  }
+}
+  function completeReminder(id) {
+    setReminders(reminders.filter((reminder) => reminder.id !== id));
+  }
+
+  function renderDashboard() {
+    return (
+      <>
+        <div className="welcome-section">
+          <div>
+            <p className="eyebrow">MONDAY, NOVEMBER 30, 2026</p>
+            <h1>Good afternoon!</h1>
+            <p className="subtitle">
+              Here's what's happening with your vehicles today.
+            </p>
+          </div>
+          <button className="primary-button" onClick={() => setShowVehicleForm(true)}>
+            <Plus size={18} /> Add vehicle
+          </button>
+        </div>
+
+        <div className="stats-grid">
+          <div className="stat-card">
+            <div className="stat-top">
+              <span>Total vehicles</span>
+              <CarFront className="stat-icon blue-icon" />
+            </div>
+            <h2>{vehicles.length.toString().padStart(2, "0")}</h2>
+            <p>Your registered vehicles</p>
+          </div>
+
+          <div className="stat-card">
+            <div className="stat-top">
+              <span>Pending services</span>
+              <Wrench className="stat-icon orange-icon" />
+            </div>
+            <h2>{reminders.length.toString().padStart(2, "0")}</h2>
+            <p>Services to keep track of</p>
+          </div>
+
+          <div className="stat-card">
+            <div className="stat-top">
+              <span>Completed services</span>
+              <CheckCircle2 className="stat-icon green-icon" />
+            </div>
+            <h2>08</h2>
+            <p>Service records this year</p>
+          </div>
+
+          <div className="stat-card">
+            <div className="stat-top">
+              <span>Maintenance expenses</span>
+              <CircleDollarSign className="stat-icon purple-icon" />
+            </div>
+            <h2>₹12,450</h2>
+            <p>Sample yearly total</p>
+          </div>
+        </div>
+
+        <div className="content-grid">
+          <section className="panel vehicle-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>My vehicles</h3>
+                <p>Manage your registered vehicles</p>
+              </div>
+              <button className="text-button" onClick={() => setActivePage("My Vehicles")}>
+                View all <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <div className="vehicle-list">
+              {vehicles.slice(0, 3).map((vehicle) => (
+                <div className="vehicle-item" key={vehicle.id}>
+                  <div className={`vehicle-avatar ${vehicle.color}`}>
+                    <CarFront size={27} />
+                  </div>
+                  <div className="vehicle-info">
+                    <h4>{vehicle.name}</h4>
+                    <p>{vehicle.number} · {vehicle.year}</p>
+                    <span><Gauge size={13} /> {vehicle.km} km</span>
+                  </div>
+                  <span className={`status ${vehicle.status === "Healthy" ? "healthy" : "warning"}`}>
+                    {vehicle.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="panel reminder-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Upcoming reminders</h3>
+                <p>Don't miss your next service</p>
+              </div>
+              <button className="text-button" onClick={() => setActivePage("Reminders")}>
+                View all <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <div className="reminder-list">
+              {reminders.slice(0, 3).map((reminder) => (
+                <div className="reminder-item" key={reminder.id}>
+                  <div className="reminder-date">
+                    <CalendarClock size={19} />
+                  </div>
+                  <div className="reminder-info">
+                    <h4>{reminder.task}</h4>
+                    <p>{reminder.vehicle}</p>
+                    <span><Clock size={13} /> {reminder.date}</span>
+                  </div>
+                  <button
+                    className="done-button"
+                    onClick={() => completeReminder(reminder.id)}
+                    title="Mark as completed"
+                  >
+                    <CheckCircle2 size={18} />
+                  </button>
+                </div>
+              ))}
+              {reminders.length === 0 && (
+                <p className="empty-message">No pending reminders.</p>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <section className="ai-banner">
+          <div className="ai-symbol"><Bot size={28} /></div>
+          <div>
+            <span className="ai-label">AUTOCARE AI ASSISTANT</span>
+            <h3>Need help maintaining your vehicle?</h3>
+            <p>Get helpful maintenance guidance and understand common vehicle issues.</p>
+          </div>
+          <button className="ai-button" onClick={() => setActivePage("AI Assistant")}>
+            Ask AI <ArrowUpRight size={17} />
+          </button>
+        </section>
+      </>
+    );
+  }
+
+  function renderVehicles() {
+    return (
+      <>
+        <div className="welcome-section">
+          <div>
+            <p className="eyebrow">YOUR GARAGE</p>
+            <h1>My vehicles</h1>
+            <p className="subtitle">All your registered vehicles in one place.</p>
+          </div>
+          <button className="primary-button" onClick={() => setShowVehicleForm(true)}>
+            <Plus size={18} /> Add vehicle
+          </button>
+        </div>
+
+        <div className="vehicle-cards">
+          {vehicles.map((vehicle) => (
+            <div className="panel vehicle-detail-card" key={vehicle.id}>
+              <div className={`large-car-icon ${vehicle.color}`}>
+                <CarFront size={38} />
+              </div>
+              <span className={`status ${vehicle.status === "Healthy" ? "healthy" : "warning"}`}>
+                {vehicle.status}
+              </span>
+              <h3>{vehicle.name}</h3>
+              <p>{vehicle.number}</p>
+              <div className="vehicle-specs">
+                <span><Gauge size={15} /> {vehicle.km} km</span>
+                <span><Fuel size={15} /> {vehicle.fuel}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  function renderReminders() {
+    return (
+      <>
+        <div className="welcome-section">
+          <div>
+            <p className="eyebrow">STAY ON TRACK</p>
+            <h1>Service reminders</h1>
+            <p className="subtitle">Keep your vehicle maintenance on schedule.</p>
+          </div>
+        </div>
+        <section className="panel full-panel">
+          {reminders.map((reminder) => (
+            <div className="reminder-item" key={reminder.id}>
+              <div className="reminder-date"><CalendarClock size={19} /></div>
+              <div className="reminder-info">
+                <h4>{reminder.task}</h4>
+                <p>{reminder.vehicle}</p>
+                <span><Clock size={13} /> {reminder.date}</span>
+              </div>
+              <button className="done-button" onClick={() => completeReminder(reminder.id)}>
+                <CheckCircle2 size={18} /> Done
+              </button>
+            </div>
+          ))}
+          {reminders.length === 0 && <p className="empty-message">All reminders completed!</p>}
+        </section>
+      </>
+    );
+  }
+
+  function renderOtherPage() {
+    const descriptions = {
+      "Service History": "Your vehicle service records will appear here.",
+      Expenses: "Track your vehicle maintenance expenses here.",
+      "AI Assistant": "Ask questions about vehicle care and maintenance.",
+    };
+
+    return (
+      <section className="panel placeholder-panel">
+        {activePage === "AI Assistant" ? <Bot size={42} /> : <Wrench size={42} />}
+        <h2>{activePage}</h2>
+        <p>{descriptions[activePage] || "This section is being prepared."}</p>
+        {activePage === "AI Assistant" && (
+          <p className="small-note">Gemini AI integration will be connected in a later step.</p>
+        )}
+      </section>
+    );
+  }
+
+  
+  
+    if (authLoading) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        Loading AutoCare AI...
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <Login onLogin={setSession} />;
+  }
+  return (
+    <div className="app-shell">
+      {apiError && (
+  <div
+    style={{
+      margin: "12px 20px",
+      padding: "12px 16px",
+      background: "#fff0f0",
+      color: "#c62828",
+      borderRadius: "8px",
+    }}
+  >
+    {apiError}
+  </div>
+)}
+      <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
+        <div className="brand">
+          <div className="brand-mark"><Wrench size={22} /></div>
+          <div>
+            <strong>AutoCare<span> AI</span></strong>
+            <small>VEHICLE MANAGEMENT</small>
+          </div>
+          <button className="close-menu" onClick={() => setMobileMenu(false)}>
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="nav-label">MENU</div>
+        <nav>
+          {navigation.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.name}
+                className={`nav-item ${activePage === item.name ? "active" : ""}`}
+                onClick={() => {
+                  setActivePage(item.name);
+                  setMobileMenu(false);
+                }}
+              >
+                <Icon size={19} />
+                {item.name}
+              </button>
+            );
+          })}
+          <button
+            className={`nav-item ${activePage === "AI Assistant" ? "active" : ""}`}
+            onClick={() => {
+              setActivePage("AI Assistant");
+              setMobileMenu(false);
+            }}
+          >
+            <Bot size={19} /> AI Assistant
+          </button>
+        </nav>
+
+        <div className="sidebar-bottom">
+          <button className="nav-item" onClick={() => setActivePage("Settings")}>
+            <Settings size={19} /> Settings
+          </button>
+          <div className="profile">
+            <div className="profile-avatar">S</div>
+            <div><strong>Vehicle Owner</strong><small>Personal account</small></div>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <button className="mobile-menu" onClick={() => setMobileMenu(true)}>
+            <Menu size={22} />
+          </button>
+          <div className="search-box">
+            <Search size={18} />
+            <input placeholder="Search vehicles, services..." />
+            <span>⌘ K</span>
+          </div>
+          <button className="notification-button" title="Notifications">
+            <Bell size={20} />
+            <i />
+          </button>
+        </header>
+
+        <div className="page-content">
+          {activePage === "Dashboard" && renderDashboard()}
+          {activePage === "My Vehicles" && renderVehicles()}
+          {activePage === "Reminders" && renderReminders()}
+          {!["Dashboard", "My Vehicles", "Reminders"].includes(activePage) && renderOtherPage()}
+        </div>
+      </main>
+
+      {showVehicleForm && (
+        <div className="modal-backdrop" onClick={() => setShowVehicleForm(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-heading">
+              <div>
+                <h2>Add a vehicle</h2>
+                <p>Enter your vehicle details.</p>
+              </div>
+              <button className="close-modal" onClick={() => setShowVehicleForm(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={addVehicle}>
+              <label>Vehicle name</label>
+              <input
+                value={vehicleName}
+                onChange={(event) => setVehicleName(event.target.value)}
+                placeholder="e.g. Honda City"
+                required
+              />
+              <label>Registration number</label>
+              <input
+                value={vehicleNumber}
+                onChange={(event) => setVehicleNumber(event.target.value)}
+                placeholder="e.g. KA 01 AB 1234"
+                required
+              />
+              <button className="primary-button modal-submit" type="submit">
+                <Plus size={18} /> Save vehicle
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

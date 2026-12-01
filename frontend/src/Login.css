@@ -1,0 +1,162 @@
+
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #f3f6fb;
+  font-family: inherit;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 40px;
+  background: white;
+  border: 1px solid #e7edf5;
+  border-radius: 18px;
+  box-shadow: 0 15px 45px rgba(30, 60, 100, 0.08);
+}
+
+.login-brand {
+  text-align: center;
+  margin-bottom: 35px;
+}
+
+.login-logo {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  background: #eaf2ff;
+  color: #2563eb;
+}
+
+.login-brand h1 {
+  font-size: 27px;
+  font-weight: 750;
+  color: #17243a;
+  margin: 0;
+}
+
+.login-brand h1 span {
+  color: #2563eb;
+}
+
+.login-brand p {
+  color: #7b8798;
+  font-size: 13px;
+  margin-top: 7px;
+}
+
+.login-heading {
+  margin-bottom: 25px;
+}
+
+.login-heading h2 {
+  font-size: 23px;
+  color: #17243a;
+  margin-bottom: 7px;
+}
+
+.login-heading p {
+  font-size: 14px;
+  color: #7b8798;
+}
+
+.login-card form {
+  display: flex;
+  flex-direction: column;
+}
+
+.login-card form label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #344256;
+  margin: 14px 0 8px;
+}
+
+.login-input {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 14px;
+  border: 1px solid #dce4ef;
+  border-radius: 9px;
+  color: #8a97a9;
+}
+
+.login-input:focus-within {
+  border-color: #3978ed;
+  box-shadow: 0 0 0 3px rgba(57, 120, 237, 0.1);
+}
+
+.login-input input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: #17243a;
+}
+
+.login-submit {
+  height: 48px;
+  margin-top: 25px;
+  border: none;
+  border-radius: 9px;
+  background: #2563eb;
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-submit:hover {
+  background: #1d4ed8;
+}
+
+.login-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.login-error,
+.login-message {
+  font-size: 13px;
+  margin-top: 13px;
+}
+
+.login-error {
+  color: #dc2626;
+}
+
+.login-message {
+  color: #15803d;
+}
+
+.login-switch {
+  margin-top: 25px;
+  text-align: center;
+  font-size: 13px;
+  color: #7b8798;
+}
+
+.login-switch button {
+  border: none;
+  background: none;
+  color: #2563eb;
+  font-weight: 650;
+  margin-left: 5px;
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 28px 22px;
+  }
+}

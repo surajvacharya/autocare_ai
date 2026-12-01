@@ -1,0 +1,828 @@
+﻿from typing import Optional
+
+from fastapi import FastAPI, HTTPException, Depends, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+import asyncio
+
+from app.database import supabase
+
+
+app = FastAPI(
+    title="AutoCare AI API",
+    description="Vehicle Service and Maintenance Reminder System",
+    version="1.0.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
+
+security = HTTPBearer()
+
+
+# -------------------------------
+# DATABASE CHECK
+# -------------------------------
+
+def get_database():
+    if supabase is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Supabase database is not configured"
+        )
+    return supabase
+
+
+# -------------------------------
+# USER AUTHENTICATION
+# -------------------------------
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    db = get_database()
+    token = credentials.credentials
+
+    try:
+        response = db.auth.get_user(token)
+        user = response.user
+
+        if not user:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid authentication token"
+            )
+
+        return user
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication failed. Please log in again."
+        )
+
+
+# -------------------------------
+# VEHICLE MODELS
+# -------------------------------
+
+class VehicleCreate(BaseModel):
+    name: str
+    registration_number: str
+    brand: Optional[str] = None
+    model: Optional[str] = None
+    year: Optional[int] = None
+    fuel_type: Optional[str] = None
+    current_km: int = Field(default=0, ge=0)
+
+
+class VehicleUpdate(BaseModel):
+    name: Optional[str] = None
+    registration_number: Optional[str] = None
+    brand: Optional[str] = None
+    model: Optional[str] = None
+    year: Optional[int] = None
+    fuel_type: Optional[str] = None
+    current_km: Optional[int] = Field(default=None, ge=0)
+
+
+# -------------------------------
+# BASIC ROUTES
+# -------------------------------
+
+@app.get("/")
+def root():
+    return {
+        "message": "Welcome to AutoCare AI",
+        "status": "running"
+    }
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+# -------------------------------
+# VEHICLE: CREATE
+# -------------------------------
+
+@app.post("/api/vehicles", status_code=status.HTTP_201_CREATED)
+def create_vehicle(
+    vehicle: VehicleCreate,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        data = vehicle.dict(exclude_none=True)
+        data["user_id"] = user.id
+
+        result = db.table("vehicles").insert(data).execute()
+
+        if not result.data:
+            raise HTTPException(
+                status_code=500,
+                detail="Vehicle could not be created"
+            )
+
+        return {
+            "message": "Vehicle added successfully",
+            "vehicle": result.data[0]
+        }
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to add vehicle"
+        )
+
+
+# -------------------------------
+# VEHICLE: READ ALL
+# -------------------------------
+
+@app.get("/api/vehicles")
+def get_vehicles(
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        result = (
+            db.table("vehicles")
+            .select("*")
+            .eq("user_id", user.id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+
+        return {
+            "vehicles": result.data or [],
+            "count": len(result.data or [])
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch vehicles"
+        )
+
+
+# -------------------------------
+# VEHICLE: READ ONE
+# -------------------------------
+
+@app.get("/api/vehicles/{vehicle_id}")
+def get_vehicle(
+    vehicle_id: str,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        result = (
+            db.table("vehicles")
+            .select("*")
+            .eq("id", vehicle_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Vehicle not found"
+            )
+
+        return {"vehicle": result.data[0]}
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch vehicle"
+        )
+
+
+# -------------------------------
+# VEHICLE: UPDATE
+# -------------------------------
+
+@app.put("/api/vehicles/{vehicle_id}")
+def update_vehicle(
+    vehicle_id: str,
+    vehicle: VehicleUpdate,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        data = vehicle.dict(exclude_unset=True)
+
+        if not data:
+            raise HTTPException(
+                status_code=400,
+                detail="No update fields provided"
+            )
+
+        result = (
+            db.table("vehicles")
+            .update(data)
+            .eq("id", vehicle_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Vehicle not found"
+            )
+
+        return {
+            "message": "Vehicle updated successfully",
+            "vehicle": result.data[0]
+        }
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to update vehicle"
+        )
+
+
+# -------------------------------
+# VEHICLE: DELETE
+# -------------------------------
+
+@app.delete("/api/vehicles/{vehicle_id}")
+def delete_vehicle(
+    vehicle_id: str,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        result = (
+            db.table("vehicles")
+            .delete()
+            .eq("id", vehicle_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Vehicle not found"
+            )
+
+        return {"message": "Vehicle deleted successfully"}
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to delete vehicle"
+        )
+
+# ==========================================
+# SERVICE HISTORY API
+# ==========================================
+
+from datetime import date
+from fastapi.encoders import jsonable_encoder
+
+
+# Service record input model
+
+class ServiceRecordCreate(BaseModel):
+    vehicle_id: str
+    service_type: str
+    service_date: date
+    cost: float = Field(default=0, ge=0)
+    odometer_km: int = Field(default=0, ge=0)
+    notes: Optional[str] = None
+    next_service_date: Optional[date] = None
+    next_service_km: Optional[int] = Field(default=None, ge=0)
+
+
+class ServiceRecordUpdate(BaseModel):
+    service_type: Optional[str] = None
+    service_date: Optional[date] = None
+    cost: Optional[float] = Field(default=None, ge=0)
+    odometer_km: Optional[int] = Field(default=None, ge=0)
+    notes: Optional[str] = None
+    next_service_date: Optional[date] = None
+    next_service_km: Optional[int] = Field(default=None, ge=0)
+
+
+# CREATE SERVICE RECORD
+
+@app.post("/api/service-records", status_code=201)
+def create_service_record(
+    record: ServiceRecordCreate,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        vehicle = (
+            db.table("vehicles")
+            .select("id")
+            .eq("id", record.vehicle_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not vehicle.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Vehicle not found"
+            )
+
+        data = jsonable_encoder(record)
+        data["user_id"] = user.id
+
+        result = (
+            db.table("service_records")
+            .insert(data)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=500,
+                detail="Service record could not be created"
+            )
+
+        return {
+            "message": "Service record added successfully",
+            "service_record": result.data[0]
+        }
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to create service record"
+        )
+
+
+# READ ALL SERVICE RECORDS
+
+@app.get("/api/service-records")
+def get_service_records(
+    vehicle_id: Optional[str] = None,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        query = (
+            db.table("service_records")
+            .select("*")
+            .eq("user_id", user.id)
+        )
+
+        if vehicle_id:
+            query = query.eq("vehicle_id", vehicle_id)
+
+        result = (
+            query.order("service_date", desc=True)
+            .execute()
+        )
+
+        return {
+            "service_records": result.data or [],
+            "count": len(result.data or [])
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch service records"
+        )
+
+
+# READ ONE SERVICE RECORD
+
+@app.get("/api/service-records/{record_id}")
+def get_service_record(
+    record_id: str,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        result = (
+            db.table("service_records")
+            .select("*")
+            .eq("id", record_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Service record not found"
+            )
+
+        return {"service_record": result.data[0]}
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch service record"
+        )
+
+
+# UPDATE SERVICE RECORD
+
+@app.put("/api/service-records/{record_id}")
+def update_service_record(
+    record_id: str,
+    record: ServiceRecordUpdate,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        data = jsonable_encoder(
+            record.dict(exclude_unset=True)
+        )
+
+        if not data:
+            raise HTTPException(
+                status_code=400,
+                detail="No update fields provided"
+            )
+
+        result = (
+            db.table("service_records")
+            .update(data)
+            .eq("id", record_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Service record not found"
+            )
+
+        return {
+            "message": "Service record updated successfully",
+            "service_record": result.data[0]
+        }
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to update service record"
+        )
+
+
+# DELETE SERVICE RECORD
+
+@app.delete("/api/service-records/{record_id}")
+def delete_service_record(
+    record_id: str,
+    user=Depends(get_current_user),
+    db=Depends(get_database)
+):
+    try:
+        result = (
+            db.table("service_records")
+            .delete()
+            .eq("id", record_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Service record not found"
+            )
+
+        return {
+            "message": "Service record deleted successfully"
+        }
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to delete service record"
+        )
+
+
+# ==========================================
+# REMINDERS API
+# ==========================================
+
+class ReminderCreate(BaseModel):
+    vehicle_id: str
+    title: str
+    due_date: Optional[date] = None
+    due_km: Optional[int] = Field(default=None, ge=0)
+    notes: Optional[str] = None
+
+
+class ReminderUpdate(BaseModel):
+    title: Optional[str] = None
+    due_date: Optional[date] = None
+    due_km: Optional[int] = Field(default=None, ge=0)
+    notes: Optional[str] = None
+    is_completed: Optional[bool] = None
+
+
+@app.post("/api/reminders", status_code=201)
+def create_reminder(
+    reminder: ReminderCreate,
+    user=Depends(get_current_user)
+):
+    db = get_database()
+
+    try:
+        vehicle = (
+            db.table("vehicles")
+            .select("id")
+            .eq("id", reminder.vehicle_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not vehicle.data:
+            raise HTTPException(status_code=404, detail="Vehicle not found")
+
+        data = jsonable_encoder(reminder.dict())
+        data["user_id"] = user.id
+        data["is_completed"] = False
+
+        result = db.table("reminders").insert(data).execute()
+        return {"message": "Reminder created successfully", "data": result.data}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/reminders")
+def get_reminders(user=Depends(get_current_user)):
+    db = get_database()
+
+    try:
+        result = (
+            db.table("reminders")
+            .select("*")
+            .eq("user_id", user.id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+        return result.data
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/reminders/{reminder_id}")
+def get_reminder(
+    reminder_id: str,
+    user=Depends(get_current_user)
+):
+    db = get_database()
+
+    try:
+        result = (
+            db.table("reminders")
+            .select("*")
+            .eq("id", reminder_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Reminder not found")
+
+        return result.data[0]
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/api/reminders/{reminder_id}")
+def update_reminder(
+    reminder_id: str,
+    reminder: ReminderUpdate,
+    user=Depends(get_current_user)
+):
+    db = get_database()
+
+    try:
+        data = jsonable_encoder(reminder.dict(exclude_unset=True))
+
+        if not data:
+            raise HTTPException(status_code=400, detail="No fields provided")
+
+        result = (
+            db.table("reminders")
+            .update(data)
+            .eq("id", reminder_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Reminder not found")
+
+        return {"message": "Reminder updated successfully", "data": result.data}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/reminders/{reminder_id}")
+def delete_reminder(
+    reminder_id: str,
+    user=Depends(get_current_user)
+):
+    db = get_database()
+
+    try:
+        result = (
+            db.table("reminders")
+            .delete()
+            .eq("id", reminder_id)
+            .eq("user_id", user.id)
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Reminder not found")
+
+        return {"message": "Reminder deleted successfully"}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==========================================
+# GEMINI AI MAINTENANCE ADVISOR
+# ==========================================
+
+import httpx
+from app.config import GEMINI_API_KEY, GEMINI_MODEL
+
+
+class MaintenanceAdviceRequest(BaseModel):
+    vehicle_name: str = Field(..., min_length=1, max_length=100)
+    brand: str = Field(..., min_length=1, max_length=100)
+    model: str = Field(..., min_length=1, max_length=100)
+    year: int = Field(..., ge=1900, le=2100)
+    fuel_type: str = Field(..., min_length=1, max_length=50)
+    current_km: int = Field(..., ge=0)
+    question: str = Field(..., min_length=3, max_length=1000)
+
+@app.post("/api/ai/maintenance-advice")
+async def maintenance_advice(
+    request: MaintenanceAdviceRequest,
+    user=Depends(get_current_user)
+):
+    if not GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini API key is not configured"
+        )
+
+    prompt = f"""
+You are AutoCare AI, a helpful vehicle maintenance assistant.
+
+Vehicle details:
+Name: {request.vehicle_name}
+Brand: {request.brand}
+Model: {request.model}
+Year: {request.year}
+Fuel type: {request.fuel_type}
+Current odometer: {request.current_km} km
+
+User question:
+{request.question}
+
+Give practical, clear maintenance advice.
+Use numbered steps where useful.
+Do not invent vehicle-specific service intervals.
+If exact intervals are needed, advise checking the manufacturer's manual.
+Mention when a qualified mechanic should inspect the vehicle.
+"""
+
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/"
+        f"models/{GEMINI_MODEL}:generateContent"
+    )
+
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt}
+                ]
+            }
+        ]
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            for attempt in range(4):
+                response = await client.post(
+                    url,
+                    headers={"x-goog-api-key": GEMINI_API_KEY},
+                    json=payload
+                )
+
+                if response.status_code == 200:
+                    break
+
+                retryable_statuses = (408, 429, 500, 502, 503, 504)
+
+                if response.status_code not in retryable_statuses:
+                    break
+
+                if attempt < 3:
+                    wait_time = 2 ** (attempt + 1)
+                    print(
+                        f"Gemini returned {response.status_code}. "
+                        f"Retrying in {wait_time} seconds..."
+                    )
+                    await asyncio.sleep(wait_time)
+
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Gemini API request failed with HTTP {response.status_code}. Please try again later."
+            )
+
+        result = response.json()
+
+        advice = (
+            result.get("candidates", [{}])[0]
+            .get("content", {})
+            .get("parts", [{}])[0]
+            .get("text")
+        )
+
+        if not advice:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini returned an empty response"
+            )
+
+        return {
+            "success": True,
+            "vehicle": request.vehicle_name,
+            "model": GEMINI_MODEL,
+            "advice": advice
+        }
+
+    except HTTPException:
+        raise
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Gemini request timed out"
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to contact Gemini AI"
+        )
+
+
+
